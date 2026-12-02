@@ -21,7 +21,7 @@
 // Ford reference checkpoints are informational.
 // Verified vehicle maintenance rules drive actual deadlines.
 
-import { sign, randomUUID } from "node:crypto";
+import { sign, verify, createPublicKey, randomUUID } from "node:crypto";
 import {
   SecretsManagerClient,
   GetSecretValueCommand,
@@ -132,39 +132,84 @@ function calendarDays(from, to) {
   ) / MILLISECONDS_IN_DAY;
 }
 
-function getPeriod(anchor, zone, mode = "previous") {
-  new Intl.DateTimeFormat("en-US", {
+function zonedParts(date, zone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
-  }).format(anchor);
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(map.hour),
+    minute: Number(map.minute),
+    second: Number(map.second),
+  };
+}
 
-  process.env.TZ = zone;
+function zonedMidnightUtcMs(year, month, dayNum, zone) {
+  const targetUtc = Date.UTC(year, month - 1, dayNum, 0, 0, 0, 0);
+  let guess = targetUtc;
+  for (let i = 0; i < 3; i++) {
+    const p = zonedParts(new Date(guess), zone);
+    const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, 0);
+    const diff = targetUtc - asUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+  return guess;
+}
 
-  const end = new Date(
-    anchor.getFullYear(),
-    anchor.getMonth(),
-    anchor.getDate()
-  );
+function formatUtcYmd(utcNoonDate) {
+  return [
+    utcNoonDate.getUTCFullYear(),
+    String(utcNoonDate.getUTCMonth() + 1).padStart(2, "0"),
+    String(utcNoonDate.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+}
 
-  end.setDate(
-    end.getDate() - (end.getDay() + 6) % 7
-  );
+function getPeriod(anchor, zone, mode = "previous") {
+  const local = zonedParts(anchor, zone);
+  const anchorDayUtc = new Date(Date.UTC(local.year, local.month - 1, local.day, 12, 0, 0));
+  const weekdayMon0 = (anchorDayUtc.getUTCDay() + 6) % 7;
 
-  const start = new Date(end);
+  const currentMonday = new Date(anchorDayUtc);
+  currentMonday.setUTCDate(currentMonday.getUTCDate() - weekdayMon0);
+
+  const startDayDate = new Date(currentMonday);
+  const endDayExclusiveDate = new Date(currentMonday);
 
   if (mode === "current") {
-    end.setDate(end.getDate() + 7);
+    endDayExclusiveDate.setUTCDate(endDayExclusiveDate.getUTCDate() + 7);
   } else {
-    start.setDate(start.getDate() - 7);
+    startDayDate.setUTCDate(startDayDate.getUTCDate() - 7);
   }
 
-  const last = new Date(end);
-  last.setDate(last.getDate() - 1);
+  const lastDayDate = new Date(endDayExclusiveDate);
+  lastDayDate.setUTCDate(lastDayDate.getUTCDate() - 1);
 
   return {
-    start: +start,
-    end: +end,
-    startDay: day(start),
-    endDay: day(last),
+    start: zonedMidnightUtcMs(
+      startDayDate.getUTCFullYear(),
+      startDayDate.getUTCMonth() + 1,
+      startDayDate.getUTCDate(),
+      zone
+    ),
+    end: zonedMidnightUtcMs(
+      endDayExclusiveDate.getUTCFullYear(),
+      endDayExclusiveDate.getUTCMonth() + 1,
+      endDayExclusiveDate.getUTCDate(),
+      zone
+    ),
+    startDay: formatUtcYmd(startDayDate),
+    endDay: formatUtcYmd(lastDayDate),
     zone,
     mode,
   };
@@ -3436,6 +3481,235 @@ async function readCollection(
 }
 
 // -----------------------------------------------------------------------------
+// Stateless Firebase ID Token (JWT) Verification & Manager RBAC
+// -----------------------------------------------------------------------------
+
+const GOOGLE_JWKS_URL =
+  "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Sunny-User-Id",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+};
+
+let jwksCache = {
+  keysByKid: null,
+  expiresAtMs: 0,
+};
+
+export function clearJwksCache() {
+  jwksCache = { keysByKid: null, expiresAtMs: 0 };
+}
+
+function parseMaxAgeSeconds(cacheControl) {
+  if (typeof cacheControl !== "string") return 3600;
+  const match = cacheControl.match(/max-age=(\d+)/i);
+  if (!match) return 3600;
+  const seconds = Number(match[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 86400) : 3600;
+}
+
+function decodeBase64UrlJson(segment) {
+  const json = Buffer.from(segment, "base64url").toString("utf8");
+  return JSON.parse(json);
+}
+
+async function getFirebaseJwks({ forceRefresh = false, fetchImpl = fetch, nowMs = Date.now() } = {}) {
+  if (!forceRefresh && jwksCache.keysByKid && nowMs < jwksCache.expiresAtMs) {
+    return jwksCache.keysByKid;
+  }
+
+  const response = await fetchImpl(GOOGLE_JWKS_URL, {
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) {
+    throw new Error("Failed to fetch Google JWKS: HTTP " + response.status);
+  }
+
+  const body = await response.json();
+  const keys = Array.isArray(body?.keys) ? body.keys : [];
+  const keysByKid = new Map();
+  for (const key of keys) {
+    if (key && typeof key.kid === "string") {
+      keysByKid.set(key.kid, key);
+    }
+  }
+
+  const maxAgeSec = parseMaxAgeSeconds(response.headers?.get?.("cache-control"));
+  jwksCache = {
+    keysByKid,
+    expiresAtMs: nowMs + maxAgeSec * 1000,
+  };
+  return keysByKid;
+}
+
+function authError(statusCode, message) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+export async function verifyFirebaseIdToken(
+  idToken,
+  { projectId = process.env.FIREBASE_PROJECT_ID?.trim(), nowSec = Math.floor(Date.now() / 1000), fetchImpl = fetch, jwksOverride = null } = {}
+) {
+  if (!projectId) {
+    throw authError(500, "Missing environment variable: FIREBASE_PROJECT_ID");
+  }
+  if (typeof idToken !== "string" || !idToken.trim()) {
+    throw authError(401, "Missing Bearer token.");
+  }
+
+  const parts = idToken.trim().split(".");
+  if (parts.length !== 3 || parts.some(part => !part)) {
+    throw authError(401, "Malformed JWT token.");
+  }
+
+  const [headerB64, payloadB64, signatureB64] = parts;
+  let header;
+  let payload;
+  try {
+    header = decodeBase64UrlJson(headerB64);
+    payload = decodeBase64UrlJson(payloadB64);
+  } catch {
+    throw authError(401, "Invalid JWT encoding.");
+  }
+
+  if (header?.alg !== "RS256" || typeof header?.kid !== "string" || !header.kid) {
+    throw authError(401, "Unsupported JWT header or missing kid.");
+  }
+
+  let jwk = jwksOverride?.get?.(header.kid) ?? jwksOverride?.[header.kid];
+  if (!jwk) {
+    let keysByKid = await getFirebaseJwks({ fetchImpl, nowMs: nowSec * 1000 });
+    jwk = keysByKid.get(header.kid);
+    if (!jwk) {
+      keysByKid = await getFirebaseJwks({ forceRefresh: true, fetchImpl, nowMs: nowSec * 1000 });
+      jwk = keysByKid.get(header.kid);
+    }
+  }
+
+  if (!jwk) {
+    throw authError(401, "Unknown signing key.");
+  }
+
+  const publicKey = createPublicKey({ key: jwk, format: "jwk" });
+  const signatureValid = verify(
+    "RSA-SHA256",
+    Buffer.from(headerB64 + "." + payloadB64),
+    publicKey,
+    Buffer.from(signatureB64, "base64url")
+  );
+  if (!signatureValid) {
+    throw authError(401, "Invalid JWT signature.");
+  }
+
+  if (typeof payload?.exp !== "number" || payload.exp <= nowSec) {
+    throw authError(401, "Expired Firebase ID token.");
+  }
+  if (typeof payload?.iat !== "number" || payload.iat > nowSec + 300) {
+    throw authError(401, "Firebase ID token issued in the future.");
+  }
+  if (payload?.aud !== projectId) {
+    throw authError(401, "Firebase ID token audience mismatch.");
+  }
+  if (payload?.iss !== "https://securetoken.google.com/" + projectId) {
+    throw authError(401, "Firebase ID token issuer mismatch.");
+  }
+  if (typeof payload?.sub !== "string" || !payload.sub.trim()) {
+    throw authError(401, "Firebase ID token missing subject.");
+  }
+
+  return payload;
+}
+
+function getHeaderCaseInsensitive(headers, name) {
+  if (!headers || typeof headers !== "object") return undefined;
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target && typeof value === "string") {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+export async function authorizeManagerHttpRequest(
+  event,
+  {
+    projectId = process.env.FIREBASE_PROJECT_ID?.trim(),
+    verifyTokenFn = verifyFirebaseIdToken,
+    getServiceTokenFn = getGoogleToken,
+    readCollectionFn = readCollection,
+    nowSec = Math.floor(Date.now() / 1000),
+    fetchImpl = fetch,
+    jwksOverride = null,
+  } = {}
+) {
+  const authHeader = getHeaderCaseInsensitive(event?.headers, "authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return {
+      ok: false,
+      statusCode: 401,
+      error: "Unauthorized: Missing or invalid Authorization Bearer token.",
+    };
+  }
+
+  let claims;
+  try {
+    claims = await verifyTokenFn(match[1], { projectId, nowSec, fetchImpl, jwksOverride });
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: err?.statusCode === 500 ? 500 : 401,
+      error: err?.message || "Unauthorized: Invalid Firebase ID token.",
+    };
+  }
+
+  // Custom claims short-circuit when Firebase Admin custom claims are configured
+  if (claims.role === "manager" || claims.admin === true) {
+    return { ok: true, claims, role: "manager", serviceToken: null };
+  }
+
+  const serviceToken = await getServiceTokenFn();
+  const users = await readCollectionFn("users", serviceToken).catch(() => []);
+  const requestedUserId = (getHeaderCaseInsensitive(event?.headers, "x-sunny-user-id") || "").trim();
+
+  const matchedUser =
+    users.find(u => u && (u.firebaseUid === claims.sub || u.id === claims.sub)) ||
+    (requestedUserId ? users.find(u => u && u.id === requestedUserId && u.status !== "inactive") : null);
+
+  if (!matchedUser || matchedUser.role !== "manager") {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: "Forbidden: Manager role required for this endpoint.",
+    };
+  }
+
+  return {
+    ok: true,
+    claims,
+    user: matchedUser,
+    role: "manager",
+    serviceToken,
+  };
+}
+
+function httpJsonResponse(statusCode, body) {
+  return {
+    statusCode,
+    headers: {
+      "Content-Type": "application/json",
+      ...CORS_HEADERS,
+    },
+    body: JSON.stringify(body),
+  };
+}
+
+// -----------------------------------------------------------------------------
 // Lambda handler
 // -----------------------------------------------------------------------------
 
@@ -3458,9 +3732,7 @@ export async function handler(
     return {
       statusCode: 204,
       headers: {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "Content-Type,Authorization",
-        "Access-Control-Allow-Methods": "GET,OPTIONS",
+        ...CORS_HEADERS,
       },
     };
   }
@@ -3468,9 +3740,18 @@ export async function handler(
   const path = event.rawPath || event.path || "";
   const httpMethod = event.requestContext?.http?.method || (isHttpApi ? "GET" : "CLI");
 
+  let preloadedServiceToken = null;
+  if (isHttpApi) {
+    const authResult = await authorizeManagerHttpRequest(event);
+    if (!authResult.ok) {
+      return httpJsonResponse(authResult.statusCode, { error: authResult.error });
+    }
+    preloadedServiceToken = authResult.serviceToken || null;
+  }
+
   // 1. ROUTE: GET /training/gaps
   if (isHttpApi && path.endsWith("/training/gaps")) {
-    const token = await getGoogleToken();
+    const token = preloadedServiceToken || await getGoogleToken();
     const trainingAssignments = await readCollection("trainingAssignments", token).catch(() => []);
     const gaps = trainingAssignments
       .filter(asg => asg.status && asg.status !== "completed")
@@ -3487,19 +3768,10 @@ export async function handler(
           : "Sign-off pending",
       }));
 
-    return {
-      statusCode: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "Content-Type,Authorization",
-        "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-      },
-      body: JSON.stringify({
-        totalGaps: gaps.length,
-        gaps,
-      }),
-    };
+    return httpJsonResponse(200, {
+      totalGaps: gaps.length,
+      gaps,
+    });
   }
 
   required(
@@ -3605,6 +3877,7 @@ export async function handler(
   }
 
   const token =
+    preloadedServiceToken ||
     await getGoogleToken();
 
   const names = [
@@ -3692,16 +3965,7 @@ export async function handler(
     };
 
     if (isHttpApi) {
-      return {
-        statusCode: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type,Authorization",
-          "Access-Control-Allow-Methods": "GET,OPTIONS",
-        },
-        body: JSON.stringify(previewResult),
-      };
+      return httpJsonResponse(200, previewResult);
     }
 
     return previewResult;
@@ -3761,17 +4025,10 @@ export async function handler(
   };
 
   if (isHttpApi) {
-    return {
-      statusCode: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "Content-Type,Authorization",
-        "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-      },
-      body: JSON.stringify(sendResult),
-    };
+    return httpJsonResponse(200, sendResult);
   }
 
   return sendResult;
 }
+
+export { getPeriod, buildAnalytics, renderReport };

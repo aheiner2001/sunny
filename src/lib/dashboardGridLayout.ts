@@ -19,13 +19,34 @@ export const GRID_WIDGET_META = {
 } as const;
 export type GridWidgetId = keyof typeof GRID_WIDGET_META;
 export type GridWidgetPosition = { i: GridWidgetId; x: number; y: number; w: number; h: number };
-export const DASHBOARD_CARD_COLORS = ['white','mist','ivory','slate','coral'] as const;
+export const DASHBOARD_CARD_COLORS = ['white','mist','ivory','slate','coral','sage'] as const;
 export type DashboardCardColor = typeof DASHBOARD_CARD_COLORS[number] | `#${string}`;
+export type DashboardCardPalette = {
+  background: string;
+  foreground: '#ffffff' | '#0f1724';
+  muted: string;
+  border: string;
+  accent: string;
+  label: string;
+};
 const CARD_HEX: Record<typeof DASHBOARD_CARD_COLORS[number], string> = {
-  white: '#ffffff', mist: '#e6fafe', ivory: '#faf7eb', slate: '#edf1f7', coral: '#fee7e9',
+  white: '#ffffff',
+  mist: '#e6fafe',
+  ivory: '#faf7eb',
+  slate: '#edf1f7',
+  coral: '#fee7e9',
+  sage: '#ecf8f1',
+};
+const CARD_PALETTES: Record<typeof DASHBOARD_CARD_COLORS[number], Omit<DashboardCardPalette, 'background' | 'foreground'>> = {
+  white: { label: 'White', muted: '#475569', border: '#e2e8f0', accent: '#cbd5e1' },
+  mist: { label: 'Sky Mist', muted: '#0e5a6f', border: '#bae6fd', accent: '#0284c7' },
+  ivory: { label: 'Warm Ivory', muted: '#78551a', border: '#fde68a', accent: '#d97706' },
+  slate: { label: 'Cool Slate', muted: '#334155', border: '#cbd5e1', accent: '#475569' },
+  coral: { label: 'Soft Coral', muted: '#881337', border: '#fecdd3', accent: '#e11d48' },
+  sage: { label: 'Mint Sage', muted: '#14532d', border: '#bbf7d0', accent: '#16a34a' },
 };
 export function dashboardCardHex(color: DashboardCardColor): string {
-  return color.startsWith('#') ? color : CARD_HEX[color as keyof typeof CARD_HEX];
+  return color.startsWith('#') ? color : (CARD_HEX[color as keyof typeof CARD_HEX] ?? CARD_HEX.white);
 }
 export function dashboardCardForeground(color: DashboardCardColor): '#ffffff' | '#0f1724' {
   const hex = dashboardCardHex(color);
@@ -35,6 +56,23 @@ export function dashboardCardForeground(color: DashboardCardColor): '#ffffff' | 
   });
   const luminance = channels[0]*0.2126 + channels[1]*0.7152 + channels[2]*0.0722;
   return luminance > 0.179 ? '#0f1724' : '#ffffff';
+}
+export function dashboardCardPalette(color: DashboardCardColor): DashboardCardPalette {
+  const background = dashboardCardHex(color);
+  const foreground = dashboardCardForeground(color);
+  const preset = !color.startsWith('#') ? CARD_PALETTES[color as typeof DASHBOARD_CARD_COLORS[number]] : undefined;
+  if (preset) {
+    return { background, foreground, ...preset };
+  }
+  const isLight = foreground === '#0f1724';
+  return {
+    background,
+    foreground,
+    label: background,
+    muted: isLight ? '#334155' : '#cbd5e1',
+    border: isLight ? '#cbd5e1' : '#334155',
+    accent: isLight ? '#037996' : '#69dffc',
+  };
 }
 function validCardColor(value: unknown): value is DashboardCardColor {
   return typeof value === 'string' &&
