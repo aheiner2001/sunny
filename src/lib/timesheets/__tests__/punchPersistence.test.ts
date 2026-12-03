@@ -66,7 +66,7 @@ it('finds and closes the remote shift after browser storage is cleared', async (
   expect(cloud.docs.get('timesheet_guards/driver').activeShiftId).toBeNull();
 });
 it('keeps one shift and its start time across simultaneous scans and a fresh browser', async () => {
-  const [first, second] = await Promise.all([start(), timesheetService.clockIn('driver', 'Driver', 'qr', 'scan-2')]);
+  const [first, second] = await Promise.all([start(), timesheetService.clockIn('driver', 'Driver', 'qr', 'scan-2', '2026-10-19T14:00:05Z')]);
   expect(second.id).toBe(first.id);
   timesheetStore.reset();
   expect((await start()).id).toBe(first.id);

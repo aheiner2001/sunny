@@ -50,8 +50,8 @@ When taking over full operations, confirm admin access to these 4 services (neve
 3. **Firebase Console (`sunny-cf80c` / production project)**
    - Firestore Database (`vehicles`, `equipment`, `inspections`, `issues`, `users`, `timesheet_shifts`, `timesheet_corrections`, `trainingAssignments`), Authentication, and Storage rules.
 4. **AWS Console (`us-east-2`)**
-   - **Lambda:** Weekly fleet report function (`courses/itm300/aws-lambda/index.mjs`)
-   - **API Gateway:** HTTP API endpoints (`/reports/weekly/preview`, `/training/gaps`)
+   - **Lambda:** Weekly fleet report function (`courses/itm300/aws-lambda/index.mjs`) — `FIREBASE_PROJECT_ID` must match the active frontend Firebase project (`sunny-cf80c` in prod) for JWT `aud`/`iss` verification.
+   - **API Gateway:** HTTP API endpoints (`/reports/weekly/preview`, `/training/gaps`) — if API Gateway CORS is enabled at the gateway layer, allow headers `Content-Type,Authorization,X-Sunny-User-Id` (`OPTIONS` handled by Lambda otherwise).
    - **EventBridge:** Weekly scheduled trigger rule
    - **Amazon SES:** Verified sender (`SES_FROM_EMAIL`) and `REPORT_RECIPIENTS` environment variables
    - **Secrets Manager:** `FIREBASE_SECRET_ARN` service account JSON for server-side Firestore reads

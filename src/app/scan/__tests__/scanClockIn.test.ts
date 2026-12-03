@@ -35,10 +35,16 @@ vi.mock('html5-qrcode', () => ({
 
 describe('QR Scan Clock-In Flow', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-10T16:00:00.000Z'));
     timesheetStore.reset();
     mockPush.mockClear();
     currentRole = 'employee';
     mockSessionValid = true;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('automatically clocks in employee on vehicle scan and maintains active shift', async () => {

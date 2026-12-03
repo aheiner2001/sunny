@@ -8,10 +8,10 @@
 | Week | Target Dates | Planned | Status | Primary Focus |
 | :--- | :--- | :---: | :---: | :--- |
 | **Week 9** | Nov 9–15 | 10 hrs | 🟢 Completed | Automated Lambda CI/CD & Baseline Smoke Test |
-| **Week 10** | Nov 16–22 | 14 hrs | ⚪ Planned | M1–M6 Requirements Acceptance Gate & Unified Theme Switcher |
-| **Week 11** | Nov 23–29 | 12 hrs | ⚪ Planned | Cloud Security & Stateless Firebase JWT Validation |
-| **Week 12** | Nov 30–Dec 6 | 12 hrs | ⚪ Planned | Scheduled Fleet Reporting & Data Integrity |
-| **Week 13** | Dec 7–13 | 12 hrs | ⚪ Planned | Final Demo Rehearsal & Portfolio Packaging |
+| **Week 10** | Nov 16–22 | 14 hrs | 🟢 Completed | M1–M6 Requirements Acceptance Gate & Unified Theme Switcher |
+| **Week 11** | Nov 23–29 | 12 hrs | 🟢 Completed | Cloud Security & Stateless Firebase JWT Validation |
+| **Week 12** | Nov 30–Dec 6 | 12 hrs | 🟢 Completed | Scheduled Fleet Reporting & Data Integrity |
+| **Week 13** | Dec 7–13 | 12 hrs | 🟡 Ready for Final Demo | Final Demo Rehearsal, Handoff & Portfolio Packaging |
 
 ---
 

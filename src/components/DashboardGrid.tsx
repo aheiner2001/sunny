@@ -109,7 +109,7 @@ export function DashboardGrid({ children, userId, state, colorful, customize, on
                   aria-label={`${swatchPalette.label} color for ${meta.label}`}
                   aria-pressed={selected}
                   title={swatchPalette.label}
-                  className={`h-6 w-6 rounded-full border inline-flex items-center justify-center transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-surge-700 ${selected ? 'ring-2 ring-slate-900 ring-offset-1' : ''}`}
+                  className={`h-8 w-8 rounded-full border inline-flex items-center justify-center transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-surge-700 ${selected ? 'ring-2 ring-slate-900 ring-offset-1' : ''}`}
                   style={{ backgroundColor: swatchPalette.background, borderColor: swatchPalette.accent, color: swatchPalette.foreground }}
                 >
                   {selected && <Check className="w-3.5 h-3.5" aria-hidden="true" />}

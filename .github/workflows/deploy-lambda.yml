@@ -28,11 +28,14 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Validate Lambda Syntax
-        working-directory: courses/itm300/aws-lambda
+      - name: Install Repo Dependencies
+        run: npm ci
+
+      - name: Validate Lambda Syntax & Automated Tests
         run: |
-          node --check index.mjs
-          echo "Lambda syntax validation passed."
+          node --check courses/itm300/aws-lambda/index.mjs
+          npx vitest run courses/cse499/__tests__/lambdaAuth.test.ts courses/cse499/__tests__/s1ToS4AndReporting.test.ts
+          echo "Lambda syntax validation and Vitest auth/reporting checks passed."
 
       - name: Package Deployment Archive
         working-directory: courses/itm300/aws-lambda

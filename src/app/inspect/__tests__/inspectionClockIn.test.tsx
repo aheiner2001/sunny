@@ -41,6 +41,8 @@ describe('Inspection Form Clock-In Integration', () => {
   let canvasContext: any;
 
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-10T16:00:00.000Z'));
     canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -83,6 +85,7 @@ describe('Inspection Form Clock-In Integration', () => {
     localStorage.clear();
     if (canvasContext) canvasContext.mockRestore();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('automatically clocks in employee when pre-trip inspection form is submitted', async () => {
