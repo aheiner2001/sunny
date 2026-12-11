@@ -32,6 +32,8 @@ vi.mock('@/context/AuthContext', () => ({
 
 describe('Return Checklist Clock-Out Integration', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-10T16:00:00.000Z'));
     timesheetStore.reset();
     mockMissedId = '';
     mockPush.mockClear();
@@ -40,8 +42,12 @@ describe('Return Checklist Clock-Out Integration', () => {
     mockRole = 'employee';
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('clocks out driver upon return submission and transitions shift to pending', async () => {
-    await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'start-evt');
+    await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'start-evt', '2026-11-10T15:00:00.000Z');
     const closed = await timesheetService.clockOut('emp-202', 'checklist_return', 'return-evt');
     expect(closed.status).toBe('pending');
     expect(closed.endSource).toBe('checklist_return');
@@ -107,7 +113,7 @@ describe('Return Checklist Clock-Out Integration', () => {
 
     it('submits return checklist and clocks out active shift into pending status', async () => {
       // 1. Employee is currently clocked in
-      const shift = await timesheetService.clockIn('emp-202', 'Dave Driver', 'qr', 'start-evt');
+      const shift = await timesheetService.clockIn('emp-202', 'Dave Driver', 'qr', 'start-evt', '2026-11-10T15:00:00.000Z');
       expect(shift.status).toBe('active');
 
       const clockOutSpy = vi.spyOn(timesheetService, 'clockOut');
@@ -177,7 +183,7 @@ describe('Return Checklist Clock-Out Integration', () => {
 
     it('clocks out an employee with temporary manager permissions on their own return', async () => {
       mockRole = 'manager';
-      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'temp-manager-start');
+      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'temp-manager-start', '2026-11-10T15:00:00.000Z');
       await act(async () => root.render(React.createElement(ReturnClient)));
       const yes = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Yes'));
       await act(async () => yes!.click());
@@ -246,7 +252,7 @@ describe('Return Checklist Clock-Out Integration', () => {
     });
 
     it('safely completes return checklist even if timesheetService throws an unexpected error', async () => {
-      await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'start-for-retry');
+      await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'start-for-retry', '2026-11-10T15:00:00.000Z');
       const clockOut = vi.spyOn(timesheetService, 'clockOut').mockRejectedValueOnce(new Error('Storage failure'));
 
       await act(async () => {
@@ -291,7 +297,7 @@ describe('Return Checklist Clock-Out Integration', () => {
     });
 
     it('still clocks out the employee when saving the separate job count fails', async () => {
-      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'jobs-fail-start');
+      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'jobs-fail-start', '2026-11-10T15:00:00.000Z');
       vi.mocked(dbService.setVehicleJobsToday).mockRejectedValueOnce(new Error('permission-denied'));
       await act(async () => root.render(React.createElement(ReturnClient)));
       const yes = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Yes'));
@@ -306,7 +312,7 @@ describe('Return Checklist Clock-Out Integration', () => {
 
     it('clocks out directly without vehicle inspection when no vehicle is checked out', async () => {
       vi.mocked(dbService.getVehicles).mockReturnValue([]);
-      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'no-veh-start');
+      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'no-veh-start', '2026-11-10T15:00:00.000Z');
       expect(shift.status).toBe('active');
 
       const clockOutSpy = vi.spyOn(timesheetService, 'clockOut');
@@ -332,7 +338,7 @@ describe('Return Checklist Clock-Out Integration', () => {
     });
 
     it('clocks out directly without return inspection even when a vehicle is assigned', async () => {
-      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'has-veh-start');
+      const shift = await timesheetService.clockIn('emp-202', 'Dave', 'qr', 'has-veh-start', '2026-11-10T15:00:00.000Z');
       expect(shift.status).toBe('active');
 
       const clockOutSpy = vi.spyOn(timesheetService, 'clockOut');

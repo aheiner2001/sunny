@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GridLayout, useContainerWidth, type Layout } from 'react-grid-layout';
-import { GripVertical } from 'lucide-react';
-import { dashboardCardForeground, dashboardCardHex, GRID_COLUMNS, GRID_WIDGET_META, mergeVisibleGridLayout, type DashboardCardColor, type DashboardGridState, type GridBreakpoint, type GridWidgetId, type GridWidgetPosition } from '@/lib/dashboardGridLayout';
+import { GripVertical, Check } from 'lucide-react';
+import { DASHBOARD_CARD_COLORS, dashboardCardPalette, GRID_COLUMNS, GRID_WIDGET_META, mergeVisibleGridLayout, type DashboardCardColor, type DashboardGridState, type GridBreakpoint, type GridWidgetId, type GridWidgetPosition } from '@/lib/dashboardGridLayout';
 
 const DEFAULT_CARD_COLORS: Record<GridWidgetId, DashboardCardColor> = {
   total_vehicles: 'white', inspections_today: 'mist', open_issue_count: 'white',
@@ -94,14 +94,28 @@ export function DashboardGrid({ children, userId, state, colorful, customize, on
       {widgets.map(widget=>{
         const meta=GRID_WIDGET_META[widget.id];
         const cardColor=state.colors[widget.id] ?? DEFAULT_CARD_COLORS[widget.id];
-        const hex=dashboardCardHex(cardColor);
-        return <section key={widget.id} className={`dashboard-grid-card min-w-0 flex flex-col rounded-2xl border border-line shadow-sm ${colorful?'dashboard-card-custom':'bg-surface'}`} style={colorful ? {'--dashboard-card-background':hex,'--dashboard-card-foreground':dashboardCardForeground(cardColor)} as React.CSSProperties : undefined} data-dashboard-widget={widget.id}>
+        const palette=dashboardCardPalette(cardColor);
+        return <section key={widget.id} className={`dashboard-grid-card min-w-0 flex flex-col rounded-2xl border border-line shadow-sm ${colorful?'dashboard-card-custom':'bg-surface'}`} style={colorful ? {'--dashboard-card-background':palette.background,'--dashboard-card-foreground':palette.foreground,'--dashboard-card-muted':palette.muted,'--dashboard-card-border':palette.border,'--dashboard-card-accent':palette.accent} as React.CSSProperties : undefined} data-dashboard-widget={widget.id}>
           <DashboardCardContent label={meta.label} header={<>
             <button type="button" className="dashboard-drag-handle shrink-0 inline-flex items-center gap-1 min-h-[44px] min-w-[44px] rounded-lg px-2 text-left text-xs font-bold cursor-grab active:cursor-grabbing touch-none select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-surge-700" aria-label={`Drag ${meta.label}`}><GripVertical className="w-4 h-4 shrink-0" aria-hidden="true"/>{meta.label}</button>
-            {customize && canEditColors && <label className="dashboard-color-control shrink-0 inline-flex items-center gap-2 rounded-lg px-2 text-xs cursor-pointer" style={colorful ? {color:'var(--dashboard-card-foreground)'} : undefined}>
-              <span>Color</span>
-              <input type="color" className="h-9 w-10 cursor-pointer rounded border border-line bg-white p-0.5" aria-label={`Background color for ${meta.label}`} value={hex} onChange={event=>onColorChange(widget.id,event.target.value as DashboardCardColor)} />
-            </label>}
+            {customize && canEditColors && <div className="dashboard-color-control shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-white/85 border border-line px-2 py-1" role="group" aria-label={`Background color for ${meta.label}`}>
+              {DASHBOARD_CARD_COLORS.map(swatch => {
+                const swatchPalette = dashboardCardPalette(swatch);
+                const selected = cardColor === swatch;
+                return <button
+                  key={swatch}
+                  type="button"
+                  onClick={() => onColorChange(widget.id, swatch)}
+                  aria-label={`${swatchPalette.label} color for ${meta.label}`}
+                  aria-pressed={selected}
+                  title={swatchPalette.label}
+                  className={`h-8 w-8 rounded-full border inline-flex items-center justify-center transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-surge-700 ${selected ? 'ring-2 ring-slate-900 ring-offset-1' : ''}`}
+                  style={{ backgroundColor: swatchPalette.background, borderColor: swatchPalette.accent, color: swatchPalette.foreground }}
+                >
+                  {selected && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                </button>;
+              })}
+            </div>}
           </>}>{widget.content}</DashboardCardContent>
         </section>;
       })}

@@ -22,7 +22,9 @@ import { Inspection, Issue, Vehicle, Equipment, ReportSettings } from '@/types';
 import { ManagerOnly } from '@/components/ManagerOnly';
 import { ReportsAnalytics } from '@/components/ReportsAnalytics';
 import { PageHeader } from '@/components/PageHeader';
+import { useAuth } from '@/context/AuthContext';
 import { exportInspectionsAsCSV, exportIssuesAsCSV, exportComplianceReportAsHTML, ComplianceReportData } from '@/lib/export';
+import { fetchWeeklyReportPreview, type WeeklyReportPreviewResponse, type WeeklyReportWeekMode } from '@/lib/weeklyReportApi';
 
 type DatePreset = 'all' | 'today' | 'week' | 'month' | '30days' | '90days' | 'custom';
 
@@ -35,6 +37,7 @@ export default function ReportsPage() {
 }
 
 function ReportsPageContent() {
+  const { user } = useAuth();
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -51,6 +54,51 @@ function ReportsPageContent() {
     return d.toISOString().split('T')[0];
   });
   const [customEndDate, setCustomEndDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [lambdaLoading, setLambdaLoading] = useState(false);
+  const [lambdaPreview, setLambdaPreview] = useState<WeeklyReportPreviewResponse | null>(null);
+  const [lambdaError, setLambdaError] = useState<string | null>(null);
+  const [previewWeekMode, setPreviewWeekMode] = useState<WeeklyReportWeekMode>('current');
+  const [draftEmail, setDraftEmail] = useState('');
+  const [testEmailSending, setTestEmailSending] = useState(false);
+  const [testEmailSuccess, setTestEmailSuccess] = useState<string | null>(null);
+
+  const handleLoadLambdaPreview = async (mode: WeeklyReportWeekMode = previewWeekMode) => {
+    setLambdaLoading(true);
+    setLambdaError(null);
+    setTestEmailSuccess(null);
+    try {
+      const data = await fetchWeeklyReportPreview({ mode, sunnyUserId: user?.id });
+      setLambdaPreview(data);
+      setPreviewWeekMode(mode);
+    } catch (err: unknown) {
+      setLambdaError(err instanceof Error ? err.message : 'Failed to fetch weekly report preview');
+    } finally {
+      setLambdaLoading(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    const trimmed = draftEmail.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      setLambdaError('Enter a valid recipient email address for the draft report.');
+      return;
+    }
+    setTestEmailSending(true);
+    setLambdaError(null);
+    setTestEmailSuccess(null);
+    try {
+      await fetchWeeklyReportPreview({
+        mode: previewWeekMode,
+        sendEmailTo: trimmed,
+        sunnyUserId: user?.id,
+      });
+      setTestEmailSuccess(`Draft weekly report sent to ${trimmed}.`);
+    } catch (err: unknown) {
+      setLambdaError(err instanceof Error ? err.message : 'Failed to send draft report email');
+    } finally {
+      setTestEmailSending(false);
+    }
+  };
 
   const load = () => {
     setInspections(dbService.getInspections());
@@ -731,6 +779,111 @@ function ReportsPageContent() {
             <span>Compliance Report (HTML)</span>
           </button>
         </div>
+      </div>
+
+      {/* Scheduled Weekly Fleet Report (AWS Lambda Preview) */}
+      <div className="card card-pad stack gap-4">
+        <div className="spread flex-col sm:flex-row gap-3">
+          <div>
+            <h2 className="card-title">Scheduled Weekly Fleet Report (AWS Lambda)</h2>
+            <p className="hint">
+              Preview the Mountain Time weekly email summary or send a test SES draft using your authenticated Firebase ID token.
+            </p>
+          </div>
+          <div className="cluster gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={lambdaLoading}
+              onClick={() => void handleLoadLambdaPreview('current')}
+              className="btn btn-secondary btn-sm"
+            >
+              {lambdaLoading && previewWeekMode === 'current' ? 'Loading...' : 'Preview Current Week'}
+            </button>
+            <button
+              type="button"
+              disabled={lambdaLoading}
+              onClick={() => void handleLoadLambdaPreview('previous')}
+              className="btn btn-secondary btn-sm"
+            >
+              {lambdaLoading && previewWeekMode === 'previous' ? 'Loading...' : 'Preview Previous Week'}
+            </button>
+          </div>
+        </div>
+
+        {lambdaError && (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+            {lambdaError}
+          </div>
+        )}
+
+        {lambdaPreview && (
+          <div className="stack gap-3">
+            {lambdaPreview.period && (
+              <div className="rounded-xl bg-surface-sunk border border-line p-3 text-xs">
+                <div className="font-bold text-ink">Report Period (America/Denver)</div>
+                <div className="text-ink-muted mt-0.5">
+                  {lambdaPreview.period.startDay || lambdaPreview.period.start || 'Start'} &rarr;{' '}
+                  {lambdaPreview.period.endDay || lambdaPreview.period.end || 'End'}
+                  <span className="ml-2 px-1.5 py-0.5 rounded bg-surface border border-line text-[10px] font-bold uppercase">
+                    {lambdaPreview.period.mode || previewWeekMode} week
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {lambdaPreview.summary && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
+                  <div className="text-[10px] font-bold uppercase text-emerald-800">Approved Hours</div>
+                  <div className="text-sm font-extrabold text-emerald-700 mt-0.5">
+                    {Number(lambdaPreview.summary.approvedHours || 0).toFixed(2)} hrs
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5">
+                  <div className="text-[10px] font-bold uppercase text-amber-800">Pending Hours</div>
+                  <div className="text-sm font-extrabold text-amber-700 mt-0.5">
+                    {Number(lambdaPreview.summary.pendingHours || 0).toFixed(2)} hrs
+                  </div>
+                </div>
+                <div className="rounded-xl border border-line bg-surface-sunk p-2.5">
+                  <div className="text-[10px] font-bold uppercase text-ink-muted">Services Due</div>
+                  <div className="text-sm font-extrabold text-ink mt-0.5">{lambdaPreview.summary.servicesDue ?? 0}</div>
+                </div>
+                <div className="rounded-xl border border-line bg-surface-sunk p-2.5">
+                  <div className="text-[10px] font-bold uppercase text-ink-muted">Setup Gaps</div>
+                  <div className="text-sm font-extrabold text-rose-700 mt-0.5">{lambdaPreview.summary.setupGaps ?? 0}</div>
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-xl bg-surface-sunk border border-line p-3 stack gap-2">
+              <label htmlFor="draft-email-input" className="text-xs font-bold text-ink">
+                Send Draft SES Email (Preview Only)
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  id="draft-email-input"
+                  type="email"
+                  value={draftEmail}
+                  onChange={event => setDraftEmail(event.target.value)}
+                  placeholder="manager@sunnyfleet.com"
+                  className="input text-xs flex-1"
+                />
+                <button
+                  type="button"
+                  disabled={testEmailSending}
+                  onClick={() => void handleSendTestEmail()}
+                  className="btn btn-secondary btn-sm shrink-0"
+                >
+                  {testEmailSending ? 'Sending...' : 'Send Draft SES Email'}
+                </button>
+              </div>
+              {testEmailSuccess && (
+                <div className="text-xs font-medium text-emerald-700">{testEmailSuccess}</div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

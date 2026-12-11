@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { defaultDashboardGrid, loadDashboardGrid, migrateDashboardLayout, normalizeGridLayout, saveDashboardGrid, resetDashboardGrid, GRID_COLUMNS, mergeVisibleGridLayout, setDashboardWidgetVisibility, setDashboardCardColor, dashboardCardHex, dashboardCardForeground } from '@/lib/dashboardGridLayout';
+import { defaultDashboardGrid, loadDashboardGrid, migrateDashboardLayout, normalizeGridLayout, saveDashboardGrid, resetDashboardGrid, GRID_COLUMNS, mergeVisibleGridLayout, setDashboardWidgetVisibility, setDashboardCardColor, dashboardCardHex, dashboardCardForeground, dashboardCardPalette } from '@/lib/dashboardGridLayout';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -129,8 +129,20 @@ describe('versioned dashboard layouts', () => {
   });
   it('resolves old presets and chooses readable text for picked colors', () => {
     expect(dashboardCardHex('mist')).toBe('#e6fafe');
+    expect(dashboardCardHex('sage')).toBe('#ecf8f1');
     expect(dashboardCardHex('#123abc')).toBe('#123abc');
     expect(dashboardCardForeground('#101019')).toBe('#ffffff');
     expect(dashboardCardForeground('#faf7eb')).toBe('#0f1724');
+    expect(dashboardCardPalette('sage')).toMatchObject({
+      background: '#ecf8f1',
+      foreground: '#0f1724',
+      accent: '#16a34a',
+      label: 'Mint Sage',
+    });
+    expect(dashboardCardPalette('#101019')).toMatchObject({
+      background: '#101019',
+      foreground: '#ffffff',
+      muted: '#cbd5e1',
+    });
   });
 });

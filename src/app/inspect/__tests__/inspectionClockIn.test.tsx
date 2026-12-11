@@ -41,6 +41,8 @@ describe('Inspection Form Clock-In Integration', () => {
   let canvasContext: any;
 
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-10T16:00:00.000Z'));
     canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -83,6 +85,7 @@ describe('Inspection Form Clock-In Integration', () => {
     localStorage.clear();
     if (canvasContext) canvasContext.mockRestore();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('automatically clocks in employee when pre-trip inspection form is submitted', async () => {
@@ -90,6 +93,7 @@ describe('Inspection Form Clock-In Integration', () => {
     vi.spyOn(dbService, 'submitInspection').mockResolvedValueOnce({
       inspection: { id: 'insp-123', vehicleId: 'van-test', userId: 'emp-55', status: 'passed' } as any,
       newIssues: [],
+      localCacheWarning: false,
     });
 
     await act(async () => {
@@ -130,6 +134,7 @@ describe('Inspection Form Clock-In Integration', () => {
     vi.spyOn(dbService, 'submitInspection').mockResolvedValueOnce({
       inspection: { id: 'insp-456', vehicleId: 'van-test', userId: 'mgr-1', status: 'passed' } as any,
       newIssues: [],
+      localCacheWarning: false,
     });
 
     await act(async () => {
