@@ -21,17 +21,16 @@ describe('weeklyReportApi client', () => {
     vi.clearAllMocks();
   });
 
-  it('attaches Firebase ID Bearer token and Sunny user ID header', async () => {
+  it('attaches Firebase ID Bearer token without custom CORS-blocking headers', async () => {
     const headers = await buildWeeklyReportHeaders('mgr-1');
     expect(ensureAuthMock).toHaveBeenCalledTimes(1);
     expect(getIdTokenMock).toHaveBeenCalledTimes(1);
     expect(headers).toEqual({
       Authorization: 'Bearer firebase-jwt-123',
-      'X-Sunny-User-Id': 'mgr-1',
     });
   });
 
-  it('calls /reports/weekly/preview with Authorization header and surfaces HTTP 401/403 errors', async () => {
+  it('calls /reports/weekly/preview with Authorization header + sunnyUserId query param and surfaces HTTP 401/403 errors', async () => {
     const okFetch = vi.fn(async () => ({
       ok: true,
       json: async () => ({ mode: 'preview', summary: { approvedHours: 1.75 } }),
@@ -44,12 +43,11 @@ describe('weeklyReportApi client', () => {
     });
     expect(preview.summary?.approvedHours).toBe(1.75);
     expect(okFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/reports/weekly/preview?week=previous'),
+      expect.stringContaining('/reports/weekly/preview?week=previous&sunnyUserId=mgr-1'),
       expect.objectContaining({
         method: 'GET',
         headers: {
           Authorization: 'Bearer firebase-jwt-123',
-          'X-Sunny-User-Id': 'mgr-1',
         },
       })
     );

@@ -3675,7 +3675,11 @@ export async function authorizeManagerHttpRequest(
 
   const serviceToken = await getServiceTokenFn();
   const users = await readCollectionFn("users", serviceToken).catch(() => []);
-  const requestedUserId = (getHeaderCaseInsensitive(event?.headers, "x-sunny-user-id") || "").trim();
+  const requestedUserId = (
+    getHeaderCaseInsensitive(event?.headers, "x-sunny-user-id") ||
+    event?.queryStringParameters?.sunnyUserId ||
+    ""
+  ).trim();
 
   const matchedUser =
     users.find(u => u && (u.firebaseUid === claims.sub || u.id === claims.sub)) ||

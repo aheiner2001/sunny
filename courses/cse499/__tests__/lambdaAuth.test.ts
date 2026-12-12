@@ -205,6 +205,21 @@ describe('Stateless Firebase JWT Verification & Manager RBAC (Week 11)', () => {
       }
     );
     expect(mgrAuth).toMatchObject({ ok: true, role: 'manager' });
+
+    const mgrQueryAuth = await authorizeManagerHttpRequest(
+      {
+        headers: { Authorization: `Bearer ${validToken}` },
+        queryStringParameters: { sunnyUserId: 'mgr-1' },
+      },
+      {
+        projectId: PROJECT_ID,
+        nowSec,
+        jwksOverride,
+        getServiceTokenFn: async () => 'svc-token',
+        readCollectionFn: async () => firestoreUsers,
+      }
+    );
+    expect(mgrQueryAuth).toMatchObject({ ok: true, role: 'manager' });
   });
 
   it('preserves CORS OPTIONS preflight without requiring Authorization', async () => {

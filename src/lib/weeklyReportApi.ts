@@ -36,21 +36,17 @@ export function getWeeklyReportApiBaseUrl(): string {
 
 /**
  * Retrieves a verified Firebase ID token via anonymous/active Firebase Auth
- * and attaches it alongside the signed-in Sunny user ID for server-side RBAC.
+ * for Authorization Bearer authentication without triggering custom-header CORS blocks.
  */
-export async function buildWeeklyReportHeaders(sunnyUserId?: string | null): Promise<Record<string, string>> {
+export async function buildWeeklyReportHeaders(_sunnyUserId?: string | null): Promise<Record<string, string>> {
   const firebaseUser = await ensureAuth();
   if (!firebaseUser) {
     throw new Error('Firebase authentication is required before contacting the reporting API.');
   }
   const idToken = await firebaseUser.getIdToken();
-  const headers: Record<string, string> = {
+  return {
     Authorization: `Bearer ${idToken}`,
   };
-  if (sunnyUserId && sunnyUserId.trim()) {
-    headers['X-Sunny-User-Id'] = sunnyUserId.trim();
-  }
-  return headers;
 }
 
 export async function fetchWeeklyReportPreview({
@@ -66,11 +62,14 @@ export async function fetchWeeklyReportPreview({
 }): Promise<WeeklyReportPreviewResponse> {
   const baseUrl = getWeeklyReportApiBaseUrl();
   const params = new URLSearchParams({ week: mode });
+  if (sunnyUserId && sunnyUserId.trim()) {
+    params.set('sunnyUserId', sunnyUserId.trim());
+  }
   if (sendEmailTo && sendEmailTo.trim()) {
     params.set('sendEmailTo', sendEmailTo.trim());
   }
 
-  const headers = await buildWeeklyReportHeaders(sunnyUserId);
+  const headers = await buildWeeklyReportHeaders();
   const response = await fetchImpl(`${baseUrl}/reports/weekly/preview?${params.toString()}`, {
     method: 'GET',
     headers,
